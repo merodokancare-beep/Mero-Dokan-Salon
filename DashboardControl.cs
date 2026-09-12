@@ -219,11 +219,12 @@ namespace MeroDokan
                         SELECT ISNULL(SUM(CASE 
                             WHEN s.SubTotal > 0 THEN ROUND(s.GrandTotal * (fd.ItemSubTotal / s.SubTotal), 2)
                             ELSE 0.00
-                        END), 0)
+                        END), 0) - ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns), 0)
                         FROM FilteredDetails fd
                         INNER JOIN Sales s ON fd.SaleId = s.Id", conn))
                     {
                         totalProductSales = Convert.ToDecimal(cmd.ExecuteScalar());
+                        if (totalProductSales < 0) totalProductSales = 0;
                         lblProductsVal.Text = $"Rs. {totalProductSales:N0}";
                     }
 

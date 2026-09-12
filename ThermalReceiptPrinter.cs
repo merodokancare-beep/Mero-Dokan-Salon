@@ -148,6 +148,7 @@ namespace MeroDokan
             public decimal Cgst;
             public decimal Sgst;
             public decimal Igst;
+            public int ReturnedQty = 0;
         }
 
         private class HsnGroup
@@ -169,6 +170,11 @@ namespace MeroDokan
             public bool IsGstBill = true;
             public bool IsInter = false;
             public decimal Sub, Disc, Grand, Taxable, Cgst, Sgst, Igst;
+            public decimal TotalRefund = 0;
+            public decimal CashRefund = 0;
+            public decimal NetGrand => Math.Max(0, Grand - TotalRefund);
+            public bool IsReturned => TotalRefund > 0;
+            public bool IsFullyReturned => TotalRefund > 0 && TotalRefund >= Grand;
 
             public string ShopName = "";
             public string Address = "";
@@ -227,7 +233,9 @@ namespace MeroDokan
                            ISNULL(c.Name, 'Walk-in Customer') AS CustomerName, ISNULL(c.Phone, '') AS CustomerPhone,
                            ISNULL(s.IsGSTBill, 1) AS IsGSTBill, ISNULL(s.TaxableAmount, 0) AS TaxableAmount,
                            ISNULL(s.CGSTAmount, 0) AS CGSTAmount, ISNULL(s.SGSTAmount, 0) AS SGSTAmount,
-                           ISNULL(s.IGSTAmount, 0) AS IGSTAmount, ISNULL(s.IsInterState, 0) AS IsInterState
+                           ISNULL(s.IGSTAmount, 0) AS IGSTAmount, ISNULL(s.IsInterState, 0) AS IsInterState,
+                           ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0) AS TotalRefund,
+                           ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0) AS CashRefund
                     FROM Sales s
                     LEFT JOIN Customers c ON s.CustomerId = c.Id
                     WHERE s.Id = @id", conn))
@@ -256,6 +264,8 @@ namespace MeroDokan
                         d.Sgst = Convert.ToDecimal(r["SGSTAmount"]);
                         d.Igst = Convert.ToDecimal(r["IGSTAmount"]);
                         d.IsInter = Convert.ToBoolean(r["IsInterState"]);
+                        d.TotalRefund = Convert.ToDecimal(r["TotalRefund"]);
+                        d.CashRefund = Convert.ToDecimal(r["CashRefund"]);
                     }
                 }
 
@@ -270,7 +280,11 @@ namespace MeroDokan
                         ISNULL(sd.TaxableAmount, sd.Total) AS TaxableAmount,
                         ISNULL(sd.CGSTAmount, 0) AS CGSTAmount,
                         ISNULL(sd.SGSTAmount, 0) AS SGSTAmount,
-                        ISNULL(sd.IGSTAmount, 0) AS IGSTAmount
+                        ISNULL(sd.IGSTAmount, 0) AS IGSTAmount,
+                        ISNULL((SELECT SUM(srd.Quantity) 
+                                FROM SalesReturnDetails srd 
+                                INNER JOIN SalesReturns sr ON srd.ReturnId = sr.Id 
+                                WHERE sr.SaleId = sd.SaleId AND srd.ProductId = sd.ProductId), 0) AS ReturnedQty
                     FROM SaleDetails sd
                     LEFT JOIN Products p ON sd.ProductId = p.Id
                     LEFT JOIN Services s ON sd.ServiceId = s.Id
@@ -294,6 +308,7 @@ namespace MeroDokan
                             it.Cgst = r.GetDecimal(8);
                             it.Sgst = r.GetDecimal(9);
                             it.Igst = r.GetDecimal(10);
+                            it.ReturnedQty = r.GetInt32(11);
                             d.Items.Add(it);
 
                             if (d.IsGstBill)
@@ -317,9 +332,10 @@ namespace MeroDokan
             }
 
             // ---- QR payload (same rule as the A4 invoice) ----
-            if (d.PrintQR && !string.IsNullOrWhiteSpace(d.UPIId))
+            decimal qrAmount = d.IsReturned ? d.NetGrand : d.Grand;
+            if (d.PrintQR && !string.IsNullOrWhiteSpace(d.UPIId) && qrAmount > 0)
             {
-                try { d.QrPayload = BarcodeHelper.GenerateUPIString(d.UPIId, d.UPIName, d.Grand, d.InvNum); }
+                try { d.QrPayload = BarcodeHelper.GenerateUPIString(d.UPIId, d.UPIName, qrAmount, d.InvNum); }
                 catch { d.QrPayload = d.InvNum; }
             }
             else
@@ -350,6 +366,8 @@ namespace MeroDokan
             using (Font fReg = FReg())
             {
                 float y = TopPad;
+                float valueW = 90;
+                float nameW = UsableWidth - valueW - 4;
 
                 y += MeasureBlock(g, d.ShopName, fTitle) + 2;
                 if (!string.IsNullOrEmpty(d.Address)) y += MeasureBlock(g, d.Address, fSub) + 1;
@@ -364,6 +382,7 @@ namespace MeroDokan
                 }
 
                 y += DashGap + BillTypeH + DashGap;
+                if (d.IsReturned) y += 18;                          // return banner
                 y += RowMeta * 2;                                  // invoice no + date/time
                 y += MeasureBlock(g, "Client: " + d.CustName + " (" + d.CustPhone + ")", fBold);
                 if (d.IsGstBill) y += RowMeta;                     // state line
@@ -373,10 +392,10 @@ namespace MeroDokan
                 foreach (ThermalItem it in d.Items)
                 {
                     string nameLine = it.Name + (it.Qty > 1 ? "  x" + it.Qty : "");
-                    y += MeasureBlock(g, nameLine, fReg);
+                    y += MeasureBlock(g, nameLine, fReg, nameW);
                     bool hasStylist = !string.IsNullOrEmpty(it.Stylist) && !it.Stylist.Equals("-");
-                    if (hasStylist || it.Qty > 1) y += SubRowH;
-                    y += 2;
+                    if (hasStylist || it.Qty > 1 || it.ReturnedQty > 0) y += SubRowH;
+                    y += 3;
                 }
 
                 y += DashGap + DashGap;
@@ -388,6 +407,11 @@ namespace MeroDokan
                     y += RowTot;                                   // taxable value
                     if (d.IsInter) y += RowTot;                    // IGST
                     else y += RowTot * 2;                          // CGST + SGST
+                }
+                
+                if (d.IsReturned)
+                {
+                    y += RowTot * 2;                               // grand total + returned
                 }
                 y += ThickGap + TotalRowH;
 
@@ -406,7 +430,9 @@ namespace MeroDokan
                     y += RowMeta;                                  // standard payment mode
                 }
 
-                if (d.PrintQR) y += QrSize + QrLabelH;
+                if (d.CashRefund > 0) y += RowMeta;                // cash refund line
+
+                if (d.PrintQR && d.NetGrand > 0) y += QrSize + QrLabelH;
 
                 y += TermsH + ThankYouH + BottomFeed;
 
@@ -414,9 +440,10 @@ namespace MeroDokan
             }
         }
 
-        private static float MeasureBlock(Graphics g, string text, Font f)
+        private static float MeasureBlock(Graphics g, string text, Font f, float width = 0)
         {
-            SizeF sz = g.MeasureString(text ?? "", f, UsableWidth - 4);
+            if (width <= 0) width = UsableWidth - 4;
+            SizeF sz = g.MeasureString(text ?? "", f, (int)Math.Floor(width));
             return sz.Height;
         }
 
@@ -447,8 +474,9 @@ namespace MeroDokan
 
                 float rightEdge = MarginLeft + UsableWidth;
                 float labelX = MarginLeft;
-                float valueW = 78;
+                float valueW = 90;
                 float valueX = rightEdge - valueW;
+                float nameW = UsableWidth - valueW - 4;
 
                 float y = TopPad;
 
@@ -477,6 +505,18 @@ namespace MeroDokan
                 string billType = d.IsGstBill ? "TAX INVOICE" : "RETAIL CASH RECEIPT";
                 g.DrawString(billType, fBold, br, new RectangleF(MarginLeft, y, UsableWidth, BillTypeH), ctr);
                 y += BillTypeH;
+
+                if (d.IsReturned)
+                {
+                    g.DrawLine(pDash, MarginLeft, y, rightEdge, y); y += DashGap;
+                    string returnBanner = d.IsFullyReturned ? "*** INVOICE FULLY RETURNED & REFUNDED ***" : "*** PARTIALLY RETURNED / REFUNDED ***";
+                    using (Brush bRed = new SolidBrush(Color.DarkRed))
+                    {
+                        g.DrawString(returnBanner, fBold, bRed, new RectangleF(MarginLeft, y, UsableWidth, 14), ctr);
+                    }
+                    y += 14;
+                }
+
                 g.DrawLine(pDash, MarginLeft, y, rightEdge, y); y += DashGap;
 
                 // ---------- META ----------
@@ -484,8 +524,8 @@ namespace MeroDokan
                 g.DrawString("Date: " + d.DateStr, fReg, br, labelX, y); y += RowMeta;
                 string client = "Client: " + d.CustName;
                 if (!string.IsNullOrEmpty(d.CustPhone)) client += " (" + d.CustPhone + ")";
-                g.DrawString(client, fBold, br, new RectangleF(labelX, y, UsableWidth - valueW + 8, 40));
-                y += MeasureBlock(g, client, fBold);
+                g.DrawString(client, fBold, br, new RectangleF(labelX, y, UsableWidth - 4, 40));
+                y += MeasureBlock(g, client, fBold, UsableWidth - 4);
                 if (d.IsGstBill)
                 {
                     g.DrawString("State: " + d.StateName + " (" + d.StateCode + ")", fReg, br, labelX, y);
@@ -503,21 +543,33 @@ namespace MeroDokan
                 foreach (ThermalItem it in d.Items)
                 {
                     string nameLine = it.Name + (it.Qty > 1 ? "  x" + it.Qty : "");
-                    g.DrawString(nameLine, fReg, br, new RectangleF(labelX, y, UsableWidth - valueW, 40));
-                    g.DrawString("Rs." + it.Total.ToString("N2"), fBold, br, new RectangleF(valueX, y, valueW, 40), rightFmt);
-                    y += MeasureBlock(g, nameLine, fReg);
+                    float itemH = MeasureBlock(g, nameLine, fReg, nameW);
+                    g.DrawString(nameLine, fReg, br, new RectangleF(labelX, y, nameW, Math.Max(itemH, 14)));
+                    g.DrawString("Rs." + it.Total.ToString("N2"), fBold, br, new RectangleF(valueX, y, valueW, 14), rightFmt);
+                    y += itemH;
 
                     bool hasStylist = !string.IsNullOrEmpty(it.Stylist) && !it.Stylist.Equals("-");
                     string subLine = null;
-                    if (hasStylist) subLine = it.Qty + " pc @ Rs." + it.Rate.ToString("N0") + "  [" + it.Stylist + "]";
-                    else if (it.Qty > 1) subLine = it.Qty + " pc @ Rs." + it.Rate.ToString("N0");
+                    if (hasStylist)
+                    {
+                        subLine = it.Qty + " pc @ Rs." + it.Rate.ToString("N0") + "  [" + it.Stylist + "]";
+                        if (it.ReturnedQty > 0) subLine += " (Ret: " + it.ReturnedQty + ")";
+                    }
+                    else if (it.ReturnedQty > 0)
+                    {
+                        subLine = it.Qty + " pc @ Rs." + it.Rate.ToString("N0") + " (Returned: " + it.ReturnedQty + ")";
+                    }
+                    else if (it.Qty > 1)
+                    {
+                        subLine = it.Qty + " pc @ Rs." + it.Rate.ToString("N0");
+                    }
 
                     if (subLine != null)
                     {
                         g.DrawString(subLine, fSmall, br, labelX, y);
                         y += SubRowH;
                     }
-                    y += 2;
+                    y += 3;
                 }
 
                 y += DashGap;
@@ -544,11 +596,19 @@ namespace MeroDokan
                     }
                 }
 
+                if (d.IsReturned)
+                {
+                    totRow("Original Total", "Rs. " + d.Grand.ToString("N2"), fReg);
+                    totRow("Less: Returned", "- Rs. " + d.TotalRefund.ToString("N2"), fReg);
+                }
+
                 g.DrawLine(pDash, labelX, y, rightEdge, y);
                 y += ThickGap;
 
-                g.DrawString("TOTAL PAYABLE", fBig, br, labelX, y);
-                g.DrawString("Rs. " + d.Grand.ToString("N2"), fBig, br, new RectangleF(valueX, y, valueW, 24), rightFmt);
+                string payTitle = d.IsReturned ? "NET PAYABLE" : "TOTAL PAYABLE";
+                decimal payAmount = d.IsReturned ? d.NetGrand : d.Grand;
+                g.DrawString(payTitle, fBig, br, labelX, y);
+                g.DrawString("Rs. " + payAmount.ToString("N2"), fBig, br, new RectangleF(valueX, y, valueW, 24), rightFmt);
                 y += TotalRowH;
 
                 // ---------- HSN SUMMARY (GST bills) ----------
@@ -569,7 +629,7 @@ namespace MeroDokan
                 }
 
                 // ---------- WORDS + PAYMENT ----------
-                string words = "In Words: " + IndianGSTHelper.AmountToWords(d.Grand);
+                string words = "In Words: " + IndianGSTHelper.AmountToWords(payAmount);
                 g.DrawString(words, fSmall, br, new RectangleF(labelX, y, UsableWidth, 40));
                 y += WordsH;
 
@@ -588,8 +648,14 @@ namespace MeroDokan
                     y += RowMeta;
                 }
 
+                if (d.CashRefund > 0)
+                {
+                    g.DrawString("Cash Refunded: Rs. " + d.CashRefund.ToString("N2"), fBold, br, labelX, y);
+                    y += RowMeta;
+                }
+
                 // ---------- QR ----------
-                if (d.PrintQR)
+                if (d.PrintQR && payAmount > 0)
                 {
                     try
                     {

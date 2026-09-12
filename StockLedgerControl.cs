@@ -514,25 +514,44 @@ namespace MeroDokan
                     string search = txtItemwiseSearch != null ? txtItemwiseSearch.Text.Trim() : "";
 
                     string query = @"
+                        WITH SoldItems AS (
+                            SELECT 
+                                sd.ProductId,
+                                SUM(sd.Quantity) AS QtySold,
+                                SUM(sd.Total) AS TotalAmount
+                            FROM SaleDetails sd
+                            INNER JOIN Sales s ON sd.SaleId = s.Id
+                            WHERE CAST(s.SaleDate AS DATE) >= @fromDate 
+                              AND CAST(s.SaleDate AS DATE) <= @toDate
+                            GROUP BY sd.ProductId
+                        ),
+                        ReturnedItems AS (
+                            SELECT 
+                                srd.ProductId,
+                                SUM(srd.Quantity) AS QtyReturned,
+                                SUM(srd.Total) AS TotalRefund
+                            FROM SalesReturnDetails srd
+                            INNER JOIN SalesReturns sr ON srd.ReturnId = sr.Id
+                            WHERE CAST(sr.ReturnDate AS DATE) >= @fromDate 
+                              AND CAST(sr.ReturnDate AS DATE) <= @toDate
+                            GROUP BY srd.ProductId
+                        )
                         SELECT 
                             p.Code AS [Item Code],
                             p.Name AS [Product Name],
-                            SUM(sd.Quantity) AS [Qty Sold],
-                            SUM(sd.Total) AS [Total Amount]
-                        FROM SaleDetails sd
-                        INNER JOIN Products p ON sd.ProductId = p.Id
-                        INNER JOIN Sales s ON sd.SaleId = s.Id
-                        WHERE CAST(s.SaleDate AS DATE) >= @fromDate 
-                          AND CAST(s.SaleDate AS DATE) <= @toDate";
+                            (ISNULL(si.QtySold, 0) - ISNULL(ri.QtyReturned, 0)) AS [Qty Sold],
+                            (ISNULL(si.TotalAmount, 0.00) - ISNULL(ri.TotalRefund, 0.00)) AS [Total Amount]
+                        FROM Products p
+                        INNER JOIN SoldItems si ON p.Id = si.ProductId
+                        LEFT JOIN ReturnedItems ri ON p.Id = ri.ProductId
+                        WHERE (ISNULL(si.QtySold, 0) - ISNULL(ri.QtyReturned, 0)) > 0";
 
                     if (!string.IsNullOrEmpty(search))
                     {
                         query += " AND (p.Code LIKE @search OR p.Name LIKE @search)";
                     }
 
-                    query += @"
-                        GROUP BY p.Code, p.Name
-                        ORDER BY SUM(sd.Quantity) DESC";
+                    query += " ORDER BY [Qty Sold] DESC";
 
                     using (SqlCommand cmd = new SqlCommand(query, conn))
                     {

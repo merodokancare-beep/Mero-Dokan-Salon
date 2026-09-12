@@ -854,7 +854,12 @@ namespace MeroDokan
                                 CASE 
                                     WHEN s.SubTotal > 0 THEN ROUND(s.GrandTotal * (fd.ItemSubTotal / s.SubTotal), 2)
                                     ELSE 0.00
-                                END as [Grand Total], 
+                                END as [Grand Total],
+                                CAST(0.00 AS DECIMAL(18,2)) as [Returned],
+                                CASE 
+                                    WHEN s.SubTotal > 0 THEN ROUND(s.GrandTotal * (fd.ItemSubTotal / s.SubTotal), 2)
+                                    ELSE 0.00
+                                END as [Net Total], 
                                 CASE 
                                     WHEN s.SubTotal > 0 
                                     THEN ROUND((CASE 
@@ -926,21 +931,27 @@ namespace MeroDokan
                                 CASE 
                                     WHEN s.SubTotal > 0 THEN ROUND(s.GrandTotal * (fd.ItemSubTotal / s.SubTotal), 2)
                                     ELSE 0.00
-                                END as [Grand Total], 
+                                END as [Grand Total],
+                                ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00) as [Returned],
+                                CASE 
+                                    WHEN s.SubTotal > 0 
+                                    THEN (ROUND(s.GrandTotal * (fd.ItemSubTotal / s.SubTotal), 2) - ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
+                                    ELSE 0.00
+                                END as [Net Total],
                                 CASE 
                                     WHEN s.SubTotal > 0 
                                     THEN ROUND((CASE 
                                             WHEN (s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) > s.GrandTotal 
-                                            THEN s.GrandTotal 
-                                            ELSE (s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) 
+                                            THEN (s.GrandTotal - ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
+                                            ELSE ((s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
                                         END) * (fd.ItemSubTotal / s.SubTotal), 2)
                                     ELSE 0.00
                                 END as [Amount Paid], 
                                 CASE 
                                     WHEN s.SubTotal > 0 
                                     THEN ROUND((CASE 
-                                            WHEN s.PaymentMethod = 'Cash' THEN s.AmountPaid
-                                            WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.CashAmount, 0)
+                                            WHEN s.PaymentMethod = 'Cash' THEN (s.AmountPaid - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
+                                            WHEN s.PaymentMethod = 'Split' THEN (ISNULL(s.CashAmount, 0) - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
                                             ELSE 0.00
                                         END) * (fd.ItemSubTotal / s.SubTotal), 2)
                                     ELSE 0.00
@@ -979,15 +990,19 @@ namespace MeroDokan
                         query = @"
                             SELECT s.InvoiceNumber as [Invoice No], s.SaleDate as [Sale Date], ISNULL(c.Name, 'Walk-in Client') as [Customer],
                                     s.SubTotal as [SubTotal], s.Discount as [Discount], s.Tax as [Tax], 
-                                    s.GrandTotal as [Grand Total], 
+                                    s.GrandTotal as [Grand Total],
+                                    ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00) as [Returned],
+                                    (s.GrandTotal - ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00)) as [Net Total],
                                     CASE 
                                         WHEN (s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) > s.GrandTotal 
-                                        THEN s.GrandTotal 
-                                        ELSE (s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) 
+                                        THEN (s.GrandTotal - ISNULL((SELECT SUM(TotalRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
+                                        ELSE ((s.AmountPaid + ISNULL((SELECT SUM(Amount) FROM CustomerPayments WHERE SaleId = s.Id), 0)) - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
                                     END as [Amount Paid], 
                                     CASE 
-                                        WHEN s.PaymentMethod = 'Cash' THEN s.AmountPaid
-                                        WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.CashAmount, 0)
+                                        WHEN s.PaymentMethod = 'Cash' 
+                                        THEN (s.AmountPaid - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
+                                        WHEN s.PaymentMethod = 'Split' 
+                                        THEN (ISNULL(s.CashAmount, 0) - ISNULL((SELECT SUM(CashRefund) FROM SalesReturns WHERE SaleId = s.Id), 0.00))
                                         ELSE 0.00
                                     END as [Cash Paid],
                                     CASE 
@@ -1032,25 +1047,39 @@ namespace MeroDokan
                             if (gridSalesReport.Columns["Discount"] != null) gridSalesReport.Columns["Discount"].DefaultCellStyle.Format = "N2";
                             if (gridSalesReport.Columns["Tax"] != null) gridSalesReport.Columns["Tax"].DefaultCellStyle.Format = "N2";
                             if (gridSalesReport.Columns["Grand Total"] != null) gridSalesReport.Columns["Grand Total"].DefaultCellStyle.Format = "N2";
+                            if (gridSalesReport.Columns["Returned"] != null)
+                            {
+                                gridSalesReport.Columns["Returned"].DefaultCellStyle.Format = "N2";
+                                gridSalesReport.Columns["Returned"].DefaultCellStyle.ForeColor = Theme.Danger;
+                            }
+                            if (gridSalesReport.Columns["Net Total"] != null)
+                            {
+                                gridSalesReport.Columns["Net Total"].DefaultCellStyle.Format = "N2";
+                                gridSalesReport.Columns["Net Total"].DefaultCellStyle.Font = new Font("Segoe UI Semibold", 9F, FontStyle.Bold);
+                            }
                             if (gridSalesReport.Columns["Amount Paid"] != null) gridSalesReport.Columns["Amount Paid"].DefaultCellStyle.Format = "N2";
                             if (gridSalesReport.Columns["Cash Paid"] != null) gridSalesReport.Columns["Cash Paid"].DefaultCellStyle.Format = "N2";
                             if (gridSalesReport.Columns["Online Paid"] != null) gridSalesReport.Columns["Online Paid"].DefaultCellStyle.Format = "N2";
                             if (gridSalesReport.Columns["Due Amount"] != null) gridSalesReport.Columns["Due Amount"].DefaultCellStyle.Format = "N2";
 
                             if (gridSalesReport.Columns["Invoice No"] != null) gridSalesReport.Columns["Invoice No"].FillWeight = 85;
-                            if (gridSalesReport.Columns["Sale Date"] != null) gridSalesReport.Columns["Sale Date"].FillWeight = 100;
-                            if (gridSalesReport.Columns["Customer"] != null) gridSalesReport.Columns["Customer"].FillWeight = 110;
-                            if (gridSalesReport.Columns["SubTotal"] != null) gridSalesReport.Columns["SubTotal"].FillWeight = 70;
-                            if (gridSalesReport.Columns["Discount"] != null) gridSalesReport.Columns["Discount"].FillWeight = 65;
-                            if (gridSalesReport.Columns["Tax"] != null) gridSalesReport.Columns["Tax"].FillWeight = 60;
-                            if (gridSalesReport.Columns["Grand Total"] != null) gridSalesReport.Columns["Grand Total"].FillWeight = 75;
-                            if (gridSalesReport.Columns["Amount Paid"] != null) gridSalesReport.Columns["Amount Paid"].FillWeight = 70;
-                            if (gridSalesReport.Columns["Cash Paid"] != null) gridSalesReport.Columns["Cash Paid"].FillWeight = 68;
-                            if (gridSalesReport.Columns["Online Paid"] != null) gridSalesReport.Columns["Online Paid"].FillWeight = 68;
-                            if (gridSalesReport.Columns["Due Amount"] != null) gridSalesReport.Columns["Due Amount"].FillWeight = 65;
-                            if (gridSalesReport.Columns["Pay Mode"] != null) gridSalesReport.Columns["Pay Mode"].FillWeight = 110;
+                            if (gridSalesReport.Columns["Sale Date"] != null) gridSalesReport.Columns["Sale Date"].FillWeight = 95;
+                            if (gridSalesReport.Columns["Customer"] != null) gridSalesReport.Columns["Customer"].FillWeight = 105;
+                            if (gridSalesReport.Columns["SubTotal"] != null) gridSalesReport.Columns["SubTotal"].FillWeight = 65;
+                            if (gridSalesReport.Columns["Discount"] != null) gridSalesReport.Columns["Discount"].FillWeight = 60;
+                            if (gridSalesReport.Columns["Tax"] != null) gridSalesReport.Columns["Tax"].FillWeight = 55;
+                            if (gridSalesReport.Columns["Grand Total"] != null) gridSalesReport.Columns["Grand Total"].FillWeight = 70;
+                            if (gridSalesReport.Columns["Returned"] != null) gridSalesReport.Columns["Returned"].FillWeight = 65;
+                            if (gridSalesReport.Columns["Net Total"] != null) gridSalesReport.Columns["Net Total"].FillWeight = 75;
+                            if (gridSalesReport.Columns["Amount Paid"] != null) gridSalesReport.Columns["Amount Paid"].FillWeight = 68;
+                            if (gridSalesReport.Columns["Cash Paid"] != null) gridSalesReport.Columns["Cash Paid"].FillWeight = 65;
+                            if (gridSalesReport.Columns["Online Paid"] != null) gridSalesReport.Columns["Online Paid"].FillWeight = 65;
+                            if (gridSalesReport.Columns["Due Amount"] != null) gridSalesReport.Columns["Due Amount"].FillWeight = 60;
+                            if (gridSalesReport.Columns["Pay Mode"] != null) gridSalesReport.Columns["Pay Mode"].FillWeight = 100;
 
                             decimal totalGrand = 0;
+                            decimal totalReturned = 0;
+                            decimal totalNet = 0;
                             decimal totalPaid = 0;
                             decimal totalCashPaid = 0;
                             decimal totalOnlinePaid = 0;
@@ -1061,6 +1090,13 @@ namespace MeroDokan
                             foreach (DataRow r in dt.Rows)
                             {
                                 totalGrand += Convert.ToDecimal(r["Grand Total"]);
+                                if (r.Table.Columns.Contains("Returned") && r["Returned"] != DBNull.Value)
+                                    totalReturned += Convert.ToDecimal(r["Returned"]);
+                                if (r.Table.Columns.Contains("Net Total") && r["Net Total"] != DBNull.Value)
+                                    totalNet += Convert.ToDecimal(r["Net Total"]);
+                                else
+                                    totalNet += Convert.ToDecimal(r["Grand Total"]);
+
                                 totalPaid += Convert.ToDecimal(r["Amount Paid"]);
                                 totalCashPaid += Convert.ToDecimal(r["Cash Paid"]);
                                 totalOnlinePaid += Convert.ToDecimal(r["Online Paid"]);
@@ -1069,7 +1105,7 @@ namespace MeroDokan
                                 totalTax += Convert.ToDecimal(r["Tax"]);
                             }
 
-                            if (lblSalesTotalVal != null) lblSalesTotalVal.Text = $"Rs. {totalGrand:N2}";
+                            if (lblSalesTotalVal != null) lblSalesTotalVal.Text = $"Rs. {totalNet:N2}";
                             if (lblSalesCountVal != null) lblSalesCountVal.Text = $"{dt.Rows.Count} Invoices";
                             if (lblSalesCashVal != null) lblSalesCashVal.Text = $"Rs. {totalCashPaid:N2}";
                             if (lblSalesOnlineVal != null) lblSalesOnlineVal.Text = $"Rs. {totalOnlinePaid:N2}";
@@ -1077,7 +1113,14 @@ namespace MeroDokan
 
                             if (lblSalesSummary != null)
                             {
-                                lblSalesSummary.Text = $"Total Invoices: {dt.Rows.Count}  •  Gross Sales: Rs. {totalGrand:N2}  •  💵 Cash: Rs. {totalCashPaid:N2}  •  📱 Online/QR: Rs. {totalOnlinePaid:N2}  •  Discount: Rs. {totalDiscount:N2}  •  Tax: Rs. {totalTax:N2}  •  Due: Rs. {totalDue:N2}";
+                                if (totalReturned > 0)
+                                {
+                                    lblSalesSummary.Text = $"Total Invoices: {dt.Rows.Count}  •  Gross Sales: Rs. {totalGrand:N2}  •  🔄 Returns: Rs. {totalReturned:N2}  •  Net Sales: Rs. {totalNet:N2}  •  💵 Cash: Rs. {totalCashPaid:N2}  •  📱 Online/QR: Rs. {totalOnlinePaid:N2}  •  Discount: Rs. {totalDiscount:N2}  •  Tax: Rs. {totalTax:N2}  •  Due: Rs. {totalDue:N2}";
+                                }
+                                else
+                                {
+                                    lblSalesSummary.Text = $"Total Invoices: {dt.Rows.Count}  •  Gross Sales: Rs. {totalGrand:N2}  •  💵 Cash: Rs. {totalCashPaid:N2}  •  📱 Online/QR: Rs. {totalOnlinePaid:N2}  •  Discount: Rs. {totalDiscount:N2}  •  Tax: Rs. {totalTax:N2}  •  Due: Rs. {totalDue:N2}";
+                                }
                             }
                         }
                     }
@@ -2850,29 +2893,36 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                                 s.InvoiceNumber AS [Invoice #],
                                 ISNULL(c.Name, 'Walk-in Client') AS [Client],
                                 p.Name AS [Product Name],
-                                st.Name AS [Stylist / Specialist],
+                                ISNULL(st.Name, 'Store Counter') AS [Stylist / Specialist],
                                 sd.Quantity AS [Qty],
+                                ISNULL(ret.ReturnedQty, 0) AS [Returned],
+                                (sd.Quantity - ISNULL(ret.ReturnedQty, 0)) AS [Net Qty],
                                 sd.UnitPrice AS [Rate (Rs.)],
                                 ISNULL(ROUND(sd.Total * (ISNULL(s.Discount, 0.0) / NULLIF(s.SubTotal, 0.0)), 2), 0.00) AS [Discount (Rs.)],
-                                (sd.Total - ISNULL(ROUND(sd.Total * (ISNULL(s.Discount, 0.0) / NULLIF(s.SubTotal, 0.0)), 2), 0.00)) AS [Product Amount (Rs.)]
+                                (sd.Total - ISNULL(ROUND(sd.Total * (ISNULL(s.Discount, 0.0) / NULLIF(s.SubTotal, 0.0)), 2), 0.00)) AS [Gross Amount (Rs.)],
+                                ISNULL(ret.TotalRefund, 0.00) AS [Refund (Rs.)],
+                                ((sd.Total - ISNULL(ROUND(sd.Total * (ISNULL(s.Discount, 0.0) / NULLIF(s.SubTotal, 0.0)), 2), 0.00)) - ISNULL(ret.TotalRefund, 0.00)) AS [Product Amount (Rs.)]
                             FROM SaleDetails sd
                             INNER JOIN Sales s ON sd.SaleId = s.Id
                             INNER JOIN Products p ON sd.ProductId = p.Id
-                            LEFT JOIN (
-                                SELECT DISTINCT 
-                                    s_inner.SaleId, 
-                                    s_inner.StaffId
-                                FROM SaleDetails s_inner
-                                WHERE s_inner.StaffId IS NOT NULL AND s_inner.StaffId > 0
-                            ) sale_stylist ON sale_stylist.SaleId = sd.SaleId
-                            INNER JOIN Staff st ON st.Id = CASE WHEN sd.StaffId IS NOT NULL AND sd.StaffId > 0 THEN sd.StaffId ELSE sale_stylist.StaffId END
+                            LEFT JOIN Staff st ON sd.StaffId = st.Id
                             LEFT JOIN Customers c ON s.CustomerId = c.Id
+                            LEFT JOIN (
+                                SELECT 
+                                    sr.SaleId, 
+                                    srd.ProductId, 
+                                    SUM(srd.Quantity) AS ReturnedQty, 
+                                    SUM(srd.Total) AS TotalRefund
+                                FROM SalesReturnDetails srd
+                                INNER JOIN SalesReturns sr ON srd.ReturnId = sr.Id
+                                GROUP BY sr.SaleId, srd.ProductId
+                            ) ret ON ret.SaleId = sd.SaleId AND ret.ProductId = sd.ProductId
                             WHERE CAST(s.SaleDate AS DATE) BETWEEN @from AND @to
                               AND (sd.ItemType = 'Product' OR (sd.ItemType IS NULL AND sd.ProductId IS NOT NULL))";
 
                         if (comboCommStaff?.SelectedItem is SalesBillingControl.ComboBoxItem selectedStaff && selectedStaff.Id > 0)
                         {
-                            query += " AND (CASE WHEN sd.StaffId IS NOT NULL AND sd.StaffId > 0 THEN sd.StaffId ELSE sale_stylist.StaffId END) = @staffId";
+                            query += " AND sd.StaffId = @staffId";
                         }
 
                         query += " ORDER BY s.SaleDate DESC, s.Id DESC";
@@ -2885,7 +2935,7 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                                 s.InvoiceNumber AS [Invoice #],
                                 ISNULL(c.Name, 'Walk-in Client') AS [Client],
                                 srv.Name AS [Service Name],
-                                st.Name AS [Stylist / Specialist],
+                                ISNULL(st.Name, '-') AS [Stylist / Specialist],
                                 sd.Quantity AS [Qty],
                                 sd.UnitPrice AS [Rate (Rs.)],
                                 ISNULL(ROUND(sd.Total * (ISNULL(s.Discount, 0.0) / NULLIF(s.SubTotal, 0.0)), 2), 0.00) AS [Discount (Rs.)],
@@ -2893,7 +2943,7 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                             FROM SaleDetails sd
                             INNER JOIN Sales s ON sd.SaleId = s.Id
                             INNER JOIN Services srv ON sd.ServiceId = srv.Id
-                            INNER JOIN Staff st ON sd.StaffId = st.Id
+                            LEFT JOIN Staff st ON sd.StaffId = st.Id
                             LEFT JOIN Customers c ON s.CustomerId = c.Id
                             WHERE CAST(s.SaleDate AS DATE) BETWEEN @from AND @to
                               AND sd.ItemType = 'Service'";
@@ -2924,23 +2974,31 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
 
                             if (gridStaffCommissions.Columns["Rate (Rs.)"] != null) gridStaffCommissions.Columns["Rate (Rs.)"].DefaultCellStyle.Format = "N2";
                             if (gridStaffCommissions.Columns["Discount (Rs.)"] != null) gridStaffCommissions.Columns["Discount (Rs.)"].DefaultCellStyle.Format = "N2";
+                            if (gridStaffCommissions.Columns["Gross Amount (Rs.)"] != null) gridStaffCommissions.Columns["Gross Amount (Rs.)"].DefaultCellStyle.Format = "N2";
+                            if (gridStaffCommissions.Columns["Refund (Rs.)"] != null) gridStaffCommissions.Columns["Refund (Rs.)"].DefaultCellStyle.Format = "N2";
                             if (gridStaffCommissions.Columns["Service Amount (Rs.)"] != null) gridStaffCommissions.Columns["Service Amount (Rs.)"].DefaultCellStyle.Format = "N2";
                             if (gridStaffCommissions.Columns["Product Amount (Rs.)"] != null) gridStaffCommissions.Columns["Product Amount (Rs.)"].DefaultCellStyle.Format = "N2";
 
-                            if (gridStaffCommissions.Columns["Date"] != null) gridStaffCommissions.Columns["Date"].FillWeight = 90;
-                            if (gridStaffCommissions.Columns["Invoice #"] != null) gridStaffCommissions.Columns["Invoice #"].FillWeight = 120;
-                            if (gridStaffCommissions.Columns["Client"] != null) gridStaffCommissions.Columns["Client"].FillWeight = 130;
-                            if (gridStaffCommissions.Columns["Service Name"] != null) gridStaffCommissions.Columns["Service Name"].FillWeight = 150;
-                            if (gridStaffCommissions.Columns["Product Name"] != null) gridStaffCommissions.Columns["Product Name"].FillWeight = 150;
-                            if (gridStaffCommissions.Columns["Stylist / Specialist"] != null) gridStaffCommissions.Columns["Stylist / Specialist"].FillWeight = 130;
-                            if (gridStaffCommissions.Columns["Qty"] != null) gridStaffCommissions.Columns["Qty"].FillWeight = 50;
-                            if (gridStaffCommissions.Columns["Rate (Rs.)"] != null) gridStaffCommissions.Columns["Rate (Rs.)"].FillWeight = 85;
-                            if (gridStaffCommissions.Columns["Discount (Rs.)"] != null) gridStaffCommissions.Columns["Discount (Rs.)"].FillWeight = 80;
-                            if (gridStaffCommissions.Columns["Service Amount (Rs.)"] != null) gridStaffCommissions.Columns["Service Amount (Rs.)"].FillWeight = 100;
-                            if (gridStaffCommissions.Columns["Product Amount (Rs.)"] != null) gridStaffCommissions.Columns["Product Amount (Rs.)"].FillWeight = 100;
+                            if (gridStaffCommissions.Columns["Date"] != null) gridStaffCommissions.Columns["Date"].FillWeight = 85;
+                            if (gridStaffCommissions.Columns["Invoice #"] != null) gridStaffCommissions.Columns["Invoice #"].FillWeight = 110;
+                            if (gridStaffCommissions.Columns["Client"] != null) gridStaffCommissions.Columns["Client"].FillWeight = 120;
+                            if (gridStaffCommissions.Columns["Service Name"] != null) gridStaffCommissions.Columns["Service Name"].FillWeight = 140;
+                            if (gridStaffCommissions.Columns["Product Name"] != null) gridStaffCommissions.Columns["Product Name"].FillWeight = 140;
+                            if (gridStaffCommissions.Columns["Stylist / Specialist"] != null) gridStaffCommissions.Columns["Stylist / Specialist"].FillWeight = 120;
+                            if (gridStaffCommissions.Columns["Qty"] != null) gridStaffCommissions.Columns["Qty"].FillWeight = 45;
+                            if (gridStaffCommissions.Columns["Returned"] != null) gridStaffCommissions.Columns["Returned"].FillWeight = 50;
+                            if (gridStaffCommissions.Columns["Net Qty"] != null) gridStaffCommissions.Columns["Net Qty"].FillWeight = 50;
+                            if (gridStaffCommissions.Columns["Rate (Rs.)"] != null) gridStaffCommissions.Columns["Rate (Rs.)"].FillWeight = 80;
+                            if (gridStaffCommissions.Columns["Discount (Rs.)"] != null) gridStaffCommissions.Columns["Discount (Rs.)"].FillWeight = 75;
+                            if (gridStaffCommissions.Columns["Gross Amount (Rs.)"] != null) gridStaffCommissions.Columns["Gross Amount (Rs.)"].FillWeight = 90;
+                            if (gridStaffCommissions.Columns["Refund (Rs.)"] != null) gridStaffCommissions.Columns["Refund (Rs.)"].FillWeight = 80;
+                            if (gridStaffCommissions.Columns["Service Amount (Rs.)"] != null) gridStaffCommissions.Columns["Service Amount (Rs.)"].FillWeight = 95;
+                            if (gridStaffCommissions.Columns["Product Amount (Rs.)"] != null) gridStaffCommissions.Columns["Product Amount (Rs.)"].FillWeight = 95;
 
                             int totalCount = dt.Rows.Count;
                             decimal totalRev = 0;
+                            int totalSoldUnits = 0;
+                            int totalRetUnits = 0;
 
                             string amtCol = isProductView ? "Product Amount (Rs.)" : "Service Amount (Rs.)";
 
@@ -2948,13 +3006,26 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                             {
                                 if (r[amtCol] != DBNull.Value)
                                     totalRev += Convert.ToDecimal(r[amtCol]);
+
+                                if (isProductView)
+                                {
+                                    if (r.Table.Columns.Contains("Net Qty") && r["Net Qty"] != DBNull.Value)
+                                        totalSoldUnits += Convert.ToInt32(r["Net Qty"]);
+                                    if (r.Table.Columns.Contains("Returned") && r["Returned"] != DBNull.Value)
+                                        totalRetUnits += Convert.ToInt32(r["Returned"]);
+                                }
                             }
 
                             if (isProductView)
                             {
                                 if (lblCommCountHeader != null) lblCommCountHeader.Text = "PRODUCTS SOLD";
                                 if (lblCommRevenueHeader != null) lblCommRevenueHeader.Text = "TOTAL PRODUCT REVENUE";
-                                if (lblCommCountVal != null) lblCommCountVal.Text = $"{totalCount} Product(s)";
+                                if (lblCommCountVal != null)
+                                {
+                                    lblCommCountVal.Text = totalRetUnits > 0 
+                                        ? $"{totalSoldUnits} Sold ({totalRetUnits} Ret)" 
+                                        : $"{totalSoldUnits} Product(s)";
+                                }
                             }
                             else
                             {
@@ -3331,25 +3402,53 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                 {
                     conn.Open();
                     string query = @"
+                        WITH DailySales AS (
+                            SELECT 
+                                CAST(s.SaleDate AS DATE) AS SaleDateOnly,
+                                COUNT(s.Id) AS [No of Invoice Generated],
+                                ISNULL(SUM(CASE 
+                                    WHEN s.PaymentMethod = 'Cash' THEN s.AmountPaid
+                                    WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.CashAmount, 0)
+                                    ELSE 0.00
+                                END), 0) AS GrossCash,
+                                ISNULL(SUM(CASE 
+                                    WHEN s.PaymentMethod IN ('Card', 'QR Pay', 'UPI', 'Wallet', 'Online', 'QR Pay / UPI') THEN s.AmountPaid
+                                    WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.OnlineAmount, 0)
+                                    ELSE 0.00
+                                END), 0) AS OnlinePayment,
+                                ISNULL(SUM(ISNULL(s.TaxableAmount, s.SubTotal - ISNULL(s.Discount, 0))), 0) AS TotalWithoutTax,
+                                ISNULL(SUM(ISNULL(s.Tax, ISNULL(s.CGSTAmount, 0) + ISNULL(s.SGSTAmount, 0) + ISNULL(s.IGSTAmount, 0))), 0) AS TaxCollected,
+                                ISNULL(SUM(s.GrandTotal), 0) AS TotalWithTax
+                            FROM Sales s
+                            WHERE CAST(s.SaleDate AS DATE) BETWEEN @from AND @to
+                            GROUP BY CAST(s.SaleDate AS DATE)
+                        ),
+                        DailyReturns AS (
+                            SELECT 
+                                CAST(sr.ReturnDate AS DATE) AS ReturnDateOnly,
+                                ISNULL(SUM(sr.TotalRefund), 0) AS TotalRefund,
+                                ISNULL(SUM(sr.CashRefund), 0) AS CashRefund
+                            FROM SalesReturns sr
+                            WHERE CAST(sr.ReturnDate AS DATE) BETWEEN @from AND @to
+                            GROUP BY CAST(sr.ReturnDate AS DATE)
+                        ),
+                        CombinedDates AS (
+                            SELECT SaleDateOnly AS ReportDate FROM DailySales
+                            UNION
+                            SELECT ReturnDateOnly AS ReportDate FROM DailyReturns
+                        )
                         SELECT 
-                            CONVERT(VARCHAR(10), s.SaleDate, 120) AS [Date],
-                            COUNT(s.Id) AS [No of Invoice Generated],
-                            ISNULL(SUM(CASE 
-                                WHEN s.PaymentMethod = 'Cash' THEN s.AmountPaid
-                                WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.CashAmount, 0)
-                                ELSE 0.00
-                            END), 0) AS [Total Cash Collected],
-                            ISNULL(SUM(CASE 
-                                WHEN s.PaymentMethod IN ('Card', 'QR Pay', 'UPI', 'Wallet', 'Online', 'QR Pay / UPI') THEN s.AmountPaid
-                                WHEN s.PaymentMethod = 'Split' THEN ISNULL(s.OnlineAmount, 0)
-                                ELSE 0.00
-                            END), 0) AS [Online Payment],
-                            ISNULL(SUM(ISNULL(s.TaxableAmount, s.SubTotal - ISNULL(s.Discount, 0))), 0) AS [Total Without Tax],
-                            ISNULL(SUM(ISNULL(s.Tax, ISNULL(s.CGSTAmount, 0) + ISNULL(s.SGSTAmount, 0) + ISNULL(s.IGSTAmount, 0))), 0) AS [Tax Collected],
-                            ISNULL(SUM(s.GrandTotal), 0) AS [Total With Tax]
-                        FROM Sales s
-                        WHERE CAST(s.SaleDate as DATE) BETWEEN @from AND @to
-                        GROUP BY CONVERT(VARCHAR(10), s.SaleDate, 120)
+                            CONVERT(VARCHAR(10), cd.ReportDate, 120) AS [Date],
+                            ISNULL(ds.[No of Invoice Generated], 0) AS [No of Invoice Generated],
+                            (ISNULL(ds.GrossCash, 0.00) - ISNULL(dr.CashRefund, 0.00)) AS [Total Cash Collected],
+                            ISNULL(ds.OnlinePayment, 0.00) AS [Online Payment],
+                            ISNULL(dr.TotalRefund, 0.00) AS [Returns / Refunds],
+                            ISNULL(ds.TotalWithoutTax, 0.00) AS [Total Without Tax],
+                            ISNULL(ds.TaxCollected, 0.00) AS [Tax Collected],
+                            (ISNULL(ds.TotalWithTax, 0.00) - ISNULL(dr.TotalRefund, 0.00)) AS [Total With Tax]
+                        FROM CombinedDates cd
+                        LEFT JOIN DailySales ds ON cd.ReportDate = ds.SaleDateOnly
+                        LEFT JOIN DailyReturns dr ON cd.ReportDate = dr.ReturnDateOnly
                         ORDER BY [Date] DESC";
 
                     using (SqlCommand cmd = new SqlCommand(query, conn))
@@ -3367,6 +3466,11 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                                 gridCollectionSummary.Columns["Total Cash Collected"].DefaultCellStyle.Format = "N2";
                             if (gridCollectionSummary.Columns["Online Payment"] != null)
                                 gridCollectionSummary.Columns["Online Payment"].DefaultCellStyle.Format = "N2";
+                            if (gridCollectionSummary.Columns["Returns / Refunds"] != null)
+                            {
+                                gridCollectionSummary.Columns["Returns / Refunds"].DefaultCellStyle.Format = "N2";
+                                gridCollectionSummary.Columns["Returns / Refunds"].DefaultCellStyle.ForeColor = Theme.Danger;
+                            }
                             if (gridCollectionSummary.Columns["Total Without Tax"] != null)
                                 gridCollectionSummary.Columns["Total Without Tax"].DefaultCellStyle.Format = "N2";
                             if (gridCollectionSummary.Columns["Tax Collected"] != null)
@@ -3377,38 +3481,44 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                             if (gridCollectionSummary.Columns["Date"] != null) gridCollectionSummary.Columns["Date"].FillWeight = 85;
                             if (gridCollectionSummary.Columns["No of Invoice Generated"] != null)
                             {
-                                gridCollectionSummary.Columns["No of Invoice Generated"].FillWeight = 95;
+                                gridCollectionSummary.Columns["No of Invoice Generated"].FillWeight = 90;
                                 gridCollectionSummary.Columns["No of Invoice Generated"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
                             }
                             if (gridCollectionSummary.Columns["Total Cash Collected"] != null)
                             {
-                                gridCollectionSummary.Columns["Total Cash Collected"].FillWeight = 110;
+                                gridCollectionSummary.Columns["Total Cash Collected"].FillWeight = 105;
                                 gridCollectionSummary.Columns["Total Cash Collected"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                             }
                             if (gridCollectionSummary.Columns["Online Payment"] != null)
                             {
-                                gridCollectionSummary.Columns["Online Payment"].FillWeight = 110;
+                                gridCollectionSummary.Columns["Online Payment"].FillWeight = 100;
                                 gridCollectionSummary.Columns["Online Payment"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                            }
+                            if (gridCollectionSummary.Columns["Returns / Refunds"] != null)
+                            {
+                                gridCollectionSummary.Columns["Returns / Refunds"].FillWeight = 95;
+                                gridCollectionSummary.Columns["Returns / Refunds"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                             }
                             if (gridCollectionSummary.Columns["Total Without Tax"] != null)
                             {
-                                gridCollectionSummary.Columns["Total Without Tax"].FillWeight = 110;
+                                gridCollectionSummary.Columns["Total Without Tax"].FillWeight = 100;
                                 gridCollectionSummary.Columns["Total Without Tax"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                             }
                             if (gridCollectionSummary.Columns["Tax Collected"] != null)
                             {
-                                gridCollectionSummary.Columns["Tax Collected"].FillWeight = 95;
+                                gridCollectionSummary.Columns["Tax Collected"].FillWeight = 90;
                                 gridCollectionSummary.Columns["Tax Collected"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                             }
                             if (gridCollectionSummary.Columns["Total With Tax"] != null)
                             {
-                                gridCollectionSummary.Columns["Total With Tax"].FillWeight = 115;
+                                gridCollectionSummary.Columns["Total With Tax"].FillWeight = 110;
                                 gridCollectionSummary.Columns["Total With Tax"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                             }
 
                             long totalInvoices = 0;
                             decimal totalCash = 0;
                             decimal totalOnline = 0;
+                            decimal totalReturns = 0;
                             decimal totalWithoutTax = 0;
                             decimal totalTax = 0;
                             decimal totalGrand = 0;
@@ -3418,6 +3528,8 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
                                 totalInvoices += Convert.ToInt64(r["No of Invoice Generated"]);
                                 totalCash += Convert.ToDecimal(r["Total Cash Collected"]);
                                 totalOnline += Convert.ToDecimal(r["Online Payment"]);
+                                if (r.Table.Columns.Contains("Returns / Refunds") && r["Returns / Refunds"] != DBNull.Value)
+                                    totalReturns += Convert.ToDecimal(r["Returns / Refunds"]);
                                 totalWithoutTax += Convert.ToDecimal(r["Total Without Tax"]);
                                 totalTax += Convert.ToDecimal(r["Tax Collected"]);
                                 totalGrand += Convert.ToDecimal(r["Total With Tax"]);
@@ -3430,7 +3542,14 @@ Period: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}
 
                             if (lblCollSummary != null)
                             {
-                                lblCollSummary.Text = $"Days: {dt.Rows.Count}  •  Invoices: {totalInvoices}  •  💵 Cash: Rs. {totalCash:N2}  •  📱 Online: Rs. {totalOnline:N2}  •  💰 Excl. Tax: Rs. {totalWithoutTax:N2}  •  🧾 Tax: Rs. {totalTax:N2}  •  💎 Total With Tax: Rs. {totalGrand:N2}";
+                                if (totalReturns > 0)
+                                {
+                                    lblCollSummary.Text = $"Days: {dt.Rows.Count}  •  Invoices: {totalInvoices}  •  🔄 Returns: Rs. {totalReturns:N2}  •  💵 Cash: Rs. {totalCash:N2}  •  📱 Online: Rs. {totalOnline:N2}  •  💰 Excl. Tax: Rs. {totalWithoutTax:N2}  •  🧾 Tax: Rs. {totalTax:N2}  •  💎 Net Total With Tax: Rs. {totalGrand:N2}";
+                                }
+                                else
+                                {
+                                    lblCollSummary.Text = $"Days: {dt.Rows.Count}  •  Invoices: {totalInvoices}  •  💵 Cash: Rs. {totalCash:N2}  •  📱 Online: Rs. {totalOnline:N2}  •  💰 Excl. Tax: Rs. {totalWithoutTax:N2}  •  🧾 Tax: Rs. {totalTax:N2}  •  💎 Total With Tax: Rs. {totalGrand:N2}";
+                                }
                             }
                         }
                     }
