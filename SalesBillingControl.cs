@@ -76,6 +76,7 @@ namespace MeroDokan
         private string currentCustomerStateName = "Delhi";
         private string currentCustomerStateCode = "07";
         private int currentAppointmentId = 0;
+        private DateTime? currentAppointmentCheckoutDate = null;
         private int editingSaleId = 0;
         private string editingInvoiceNumber = "";
         private Panel editBannerPanel;
@@ -388,6 +389,8 @@ namespace MeroDokan
             btnClearCart.FlatAppearance.BorderSize = 0;
             btnClearCart.Click += (s, e) => {
                 cartItems.Clear();
+                currentAppointmentId = 0;
+                currentAppointmentCheckoutDate = null;
                 splitCashAmount = 0;
                 splitOnlineAmount = 0;
                 SetToWalkInCustomer();
@@ -2663,7 +2666,8 @@ namespace MeroDokan
                                 // NEW SALE INVOICE CREATION
                                 // ==============================================================
                                 string flag = hasServices ? "S" : "P";
-                                string invoiceNum = GenerateNextInvoiceNumber(conn, trans, flag);
+                                DateTime saleDateToUse = currentAppointmentCheckoutDate ?? DateTime.Now;
+                                string invoiceNum = GenerateNextInvoiceNumber(conn, trans, flag, saleDateToUse);
 
                                 // 1. Sales Header
                                 int newSaleId = 0;
@@ -2677,7 +2681,7 @@ namespace MeroDokan
                                     )
                                     OUTPUT INSERTED.Id
                                     VALUES (
-                                        @inv, @cust, GETDATE(), @sub, @disc, @tx, @grand, 
+                                        @inv, @cust, @saleDate, @sub, @disc, @tx, @grand, 
                                         @paid, 0.00, @payMode, @user,
                                         @isGst, @taxable, @cgst, @sgst, @igst,
                                         @custGst, @pos, @isInter,
@@ -2686,6 +2690,7 @@ namespace MeroDokan
                                 {
                                     cmd.Parameters.AddWithValue("@inv", invoiceNum);
                                     cmd.Parameters.AddWithValue("@cust", currentCustomerId);
+                                    cmd.Parameters.AddWithValue("@saleDate", saleDateToUse);
                                     cmd.Parameters.AddWithValue("@sub", subTotal);
                                     cmd.Parameters.AddWithValue("@disc", discountAmt);
                                     cmd.Parameters.AddWithValue("@tx", isGSTBillMode ? totalTax : 0.00m);
@@ -2827,6 +2832,7 @@ namespace MeroDokan
                                     }
                                     catch { }
                                     currentAppointmentId = 0;
+                                    currentAppointmentCheckoutDate = null;
                                 }
 
                                 trans.Commit();
@@ -2847,6 +2853,8 @@ namespace MeroDokan
 
                                 // Reset cart, tender state, customer, and set focus to barcode scan box
                                 cartItems.Clear();
+                                currentAppointmentId = 0;
+                                currentAppointmentCheckoutDate = null;
                                 txtDiscountVal.Text = "0";
                                 splitCashAmount = 0;
                                 splitOnlineAmount = 0;
@@ -3174,6 +3182,7 @@ namespace MeroDokan
             editingSaleId = 0;
             editingInvoiceNumber = "";
             currentAppointmentId = 0;
+            currentAppointmentCheckoutDate = null;
             if (editBannerPanel != null) editBannerPanel.Visible = false;
             if (btnPayAndPrint != null)
             {
@@ -3288,7 +3297,32 @@ namespace MeroDokan
         public void PreFillServiceCheckout(int apptId, int customerId, System.Collections.Generic.List<Tuple<int, int>> serviceStaffPairs)
         {
             currentAppointmentId = apptId;
+            currentAppointmentCheckoutDate = null;
             cartItems.Clear();
+
+            // Lookup Appointment Date if coming from appointment queue
+            if (apptId > 0)
+            {
+                try
+                {
+                    using (SqlConnection conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                    {
+                        conn.Open();
+                        using (SqlCommand cmd = new SqlCommand("SELECT AppointmentDate FROM Appointments WHERE Id = @id", conn))
+                        {
+                            cmd.Parameters.AddWithValue("@id", apptId);
+                            object dObj = cmd.ExecuteScalar();
+                            if (dObj != null && dObj != DBNull.Value)
+                            {
+                                DateTime aDate = Convert.ToDateTime(dObj);
+                                DateTime now = DateTime.Now;
+                                currentAppointmentCheckoutDate = new DateTime(aDate.Year, aDate.Month, aDate.Day, now.Hour, now.Minute, now.Second);
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
 
             // Lookup Customer
             try

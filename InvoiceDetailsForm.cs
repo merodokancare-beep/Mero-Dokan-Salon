@@ -8,15 +8,21 @@ namespace MeroDokan
 {
     public class InvoiceDetailsForm : Form
     {
+        private string currentInvoiceNumber = "";
+        private DataGridView gridItems;
+        private Label lblTotal;
+
         public InvoiceDetailsForm(string invoiceNumber)
         {
+            this.currentInvoiceNumber = invoiceNumber;
             InitializeComponent(invoiceNumber);
+            LoadInvoiceData(invoiceNumber);
         }
 
         private void InitializeComponent(string invoiceNumber)
         {
             this.Text = $"Invoice Details - {invoiceNumber}";
-            this.Size = new Size(1000, 450);
+            this.Size = new Size(1020, 500);
             this.StartPosition = FormStartPosition.CenterParent;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -32,22 +38,131 @@ namespace MeroDokan
             Theme.StyleLabel(lblTitle, Theme.TextLight, Theme.SubHeaderFont);
             this.Controls.Add(lblTitle);
 
-            DataGridView gridItems = new DataGridView();
-            gridItems.Location = new Point(20, 55);
-            gridItems.Size = new Size(this.ClientSize.Width - 40, 240);
+            gridItems = new DataGridView();
+            gridItems.Location = new Point(20, 50);
+            gridItems.Size = new Size(this.ClientSize.Width - 40, 260);
             gridItems.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Theme.StyleGrid(gridItems);
             this.Controls.Add(gridItems);
 
-            Label lblTotal = new Label();
+            lblTotal = new Label();
             lblTotal.Text = "SubTotal: Rs. 0.00  •  Discount: Rs. 0.00  •  Tax: Rs. 0.00  •  Grand Total: Rs. 0.00  •  Paid (Checkout): Rs. 0.00  •  Paid (Later): Rs. 0.00  •  Total Paid: Rs. 0.00  •  Due: Rs. 0.00";
-            lblTotal.Location = new Point(20, 315);
+            lblTotal.Location = new Point(20, 320);
             lblTotal.Size = new Size(this.ClientSize.Width - 40, 30);
+            lblTotal.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             lblTotal.TextAlign = ContentAlignment.MiddleRight;
             Theme.StyleLabel(lblTotal, Theme.Success, Theme.BoldFont);
             this.Controls.Add(lblTotal);
 
-            // Load items
+            // Bottom Action Buttons
+            Panel pnlBottomButtons = new Panel();
+            pnlBottomButtons.Location = new Point(20, 360);
+            pnlBottomButtons.Size = new Size(this.ClientSize.Width - 40, 44);
+            pnlBottomButtons.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            pnlBottomButtons.BackColor = Color.Transparent;
+
+            Button btnEditPayment = new Button();
+            btnEditPayment.Text = "✏️ Edit Payment Mode";
+            btnEditPayment.Size = new Size(185, 38);
+            btnEditPayment.Location = new Point(0, 3);
+            Theme.StylePrimaryButton(btnEditPayment);
+            btnEditPayment.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold);
+            btnEditPayment.Click += (s, e) =>
+            {
+                using (EditSalePaymentForm dlg = new EditSalePaymentForm(currentInvoiceNumber))
+                {
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        LoadInvoiceData(currentInvoiceNumber);
+                    }
+                }
+            };
+            pnlBottomButtons.Controls.Add(btnEditPayment);
+
+            Button btnEditInvoice = new Button();
+            btnEditInvoice.Text = "📝 Full Edit Bill in Terminal";
+            btnEditInvoice.Size = new Size(205, 38);
+            btnEditInvoice.Location = new Point(195, 3);
+            Theme.StyleSecondaryButton(btnEditInvoice);
+            btnEditInvoice.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold);
+            btnEditInvoice.Click += (s, e) =>
+            {
+                if (MessageBox.Show($"Would you like to open invoice '{currentInvoiceNumber}' in the Sale / Billing Terminal to edit its items, services, products, stylist, or discounts?", 
+                    "Full Edit Invoice", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    this.Close();
+                    if (MainForm.Instance != null)
+                    {
+                        MainForm.Instance.OpenInvoiceForAdjustment(currentInvoiceNumber);
+                    }
+                }
+            };
+            pnlBottomButtons.Controls.Add(btnEditInvoice);
+
+            Button btnReprint = new Button();
+            btnReprint.Text = "🖨️ Reprint Receipt";
+            btnReprint.Size = new Size(150, 38);
+            btnReprint.Location = new Point(410, 3);
+            Theme.StyleSecondaryButton(btnReprint);
+            btnReprint.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold);
+            btnReprint.Click += (s, e) =>
+            {
+                try
+                {
+                    using (SqlConnection conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                    {
+                        conn.Open();
+                        using (SqlCommand cmd = new SqlCommand("SELECT Id FROM Sales WHERE InvoiceNumber = @inv", conn))
+                        {
+                            cmd.Parameters.AddWithValue("@inv", currentInvoiceNumber);
+                            object obj = cmd.ExecuteScalar();
+                            if (obj != null && obj != DBNull.Value)
+                            {
+                                ThermalReceiptPrinter.ShowPreview(Convert.ToInt32(obj));
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Error printing receipt: {ex.Message}", "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            };
+            pnlBottomButtons.Controls.Add(btnReprint);
+
+            Button btnDeleteBill = new Button();
+            btnDeleteBill.Text = "🗑️ Delete Bill";
+            btnDeleteBill.Size = new Size(130, 38);
+            btnDeleteBill.Location = new Point(570, 3);
+            Theme.StyleDangerButton(btnDeleteBill);
+            btnDeleteBill.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold);
+            btnDeleteBill.Click += (s, e) =>
+            {
+                using (DeleteBillDialog dlg = new DeleteBillDialog(currentInvoiceNumber))
+                {
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        this.DialogResult = DialogResult.OK;
+                        this.Close();
+                    }
+                }
+            };
+            pnlBottomButtons.Controls.Add(btnDeleteBill);
+
+            Button btnClose = new Button();
+            btnClose.Text = "Close";
+            btnClose.Size = new Size(100, 38);
+            btnClose.Location = new Point(pnlBottomButtons.Width - 100, 3);
+            btnClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Theme.StyleSecondaryButton(btnClose);
+            btnClose.Click += (s, e) => this.Close();
+            pnlBottomButtons.Controls.Add(btnClose);
+
+            this.Controls.Add(pnlBottomButtons);
+        }
+
+        private void LoadInvoiceData(string invoiceNumber)
+        {
             try
             {
                 using (SqlConnection conn = new SqlConnection(DatabaseHelper.ConnectionString))

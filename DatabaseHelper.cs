@@ -1063,6 +1063,30 @@ namespace MeroDokan
                             )
                         END", conn);
 
+                    // DeletedSalesAudit Table (Audit Log for Deleted Invoices)
+                    ExecuteNonQuery(@"
+                        IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'DeletedSalesAudit')
+                        BEGIN
+                            CREATE TABLE DeletedSalesAudit (
+                                Id INT PRIMARY KEY IDENTITY(1,1),
+                                SaleId INT NOT NULL,
+                                InvoiceNumber NVARCHAR(50) NOT NULL,
+                                SaleDate DATETIME NOT NULL,
+                                CustomerId INT NULL,
+                                CustomerName NVARCHAR(150) NULL,
+                                GrandTotal DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                AmountPaid DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                PaymentMethod NVARCHAR(50) NULL,
+                                CashAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                OnlineAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                DeletedDate DATETIME NOT NULL DEFAULT GETDATE(),
+                                DeletedBy NVARCHAR(100) NOT NULL,
+                                AdminAuthorizedBy NVARCHAR(100) NOT NULL,
+                                Reason NVARCHAR(500) NOT NULL,
+                                ItemsSummary NVARCHAR(MAX) NULL
+                            )
+                        END", conn);
+
                     // AppProfile Configuration Table
                     ExecuteNonQuery(@"
                         IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'AppProfile')
@@ -1807,6 +1831,43 @@ namespace MeroDokan
                 }
                 return builder.ToString();
             }
+        }
+
+        public static void EnsureDeletedSalesAuditTable()
+        {
+            try
+            {
+                using (SqlConnection conn = new SqlConnection(ConnectionString))
+                {
+                    conn.Open();
+                    using (SqlCommand cmd = new SqlCommand(@"
+                        IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'DeletedSalesAudit')
+                        BEGIN
+                            CREATE TABLE DeletedSalesAudit (
+                                Id INT PRIMARY KEY IDENTITY(1,1),
+                                SaleId INT NOT NULL,
+                                InvoiceNumber NVARCHAR(50) NOT NULL,
+                                SaleDate DATETIME NOT NULL,
+                                CustomerId INT NULL,
+                                CustomerName NVARCHAR(150) NULL,
+                                GrandTotal DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                AmountPaid DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                PaymentMethod NVARCHAR(50) NULL,
+                                CashAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                OnlineAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                                DeletedDate DATETIME NOT NULL DEFAULT GETDATE(),
+                                DeletedBy NVARCHAR(100) NOT NULL,
+                                AdminAuthorizedBy NVARCHAR(100) NOT NULL,
+                                Reason NVARCHAR(500) NOT NULL,
+                                ItemsSummary NVARCHAR(MAX) NULL
+                            )
+                        END", conn))
+                    {
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+            catch { }
         }
     }
 

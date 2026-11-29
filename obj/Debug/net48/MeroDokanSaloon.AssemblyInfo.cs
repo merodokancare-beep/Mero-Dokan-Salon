@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("MeroDokanSaloon")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1c44208a34d985e035fdf78d6a28ce7e1e73a931")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c396b6d1c9b29cfa40187dffe1425ef7beb9f8de")]
 [assembly: System.Reflection.AssemblyProductAttribute("MeroDokanSaloon")]
 [assembly: System.Reflection.AssemblyTitleAttribute("MeroDokanSaloon")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

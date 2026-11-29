@@ -439,14 +439,14 @@ namespace MeroDokan
 
         private void InitializeSalesTab(Panel page)
         {
-            // Filters Bar Panell
+            // Filters Bar Panel
             FlowLayoutPanel filterBar = new FlowLayoutPanel();
             filterBar.Location = new Point(20, 10);
-            filterBar.Size = new Size(870, 52);
-            filterBar.Height = 52;
+            filterBar.Size = new Size(870, 44);
+            filterBar.Height = 44;
             filterBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             filterBar.BackColor = Color.FromArgb(17, 24, 39);
-            filterBar.Padding = new Padding(6, 10, 6, 8);
+            filterBar.Padding = new Padding(6, 6, 6, 6);
             filterBar.WrapContents = false;
             filterBar.AutoScroll = false;
 
@@ -458,7 +458,7 @@ namespace MeroDokan
             filterBar.Controls.Add(lblRange);
 
             comboSalesDateFilter = new ComboBox();
-            comboSalesDateFilter.Size = new Size(110, 28);
+            comboSalesDateFilter.Size = new Size(95, 28);
             comboSalesDateFilter.Margin = new Padding(2, 2, 3, 2);
             comboSalesDateFilter.DropDownStyle = ComboBoxStyle.DropDownList;
             comboSalesDateFilter.Items.AddRange(new string[] { "Today", "Yesterday", "This Week", "This Month", "Last Month", "This Year", "All Time", "Custom Range" });
@@ -467,20 +467,20 @@ namespace MeroDokan
 
             salesFromDate = new DateTimePicker();
             salesFromDate.Format = DateTimePickerFormat.Short;
-            salesFromDate.Size = new Size(95, 28);
+            salesFromDate.Size = new Size(90, 28);
             salesFromDate.Margin = new Padding(2, 2, 3, 2);
             salesFromDate.Font = Theme.MainFont;
             filterBar.Controls.Add(salesFromDate);
 
             salesToDate = new DateTimePicker();
             salesToDate.Format = DateTimePickerFormat.Short;
-            salesToDate.Size = new Size(95, 28);
+            salesToDate.Size = new Size(90, 28);
             salesToDate.Margin = new Padding(2, 2, 3, 2);
             salesToDate.Font = Theme.MainFont;
             filterBar.Controls.Add(salesToDate);
 
             comboSalesTypeFilter = new ComboBox();
-            comboSalesTypeFilter.Size = new Size(110, 28);
+            comboSalesTypeFilter.Size = new Size(90, 28);
             comboSalesTypeFilter.Margin = new Padding(2, 2, 3, 2);
             comboSalesTypeFilter.DropDownStyle = ComboBoxStyle.DropDownList;
             comboSalesTypeFilter.Items.AddRange(new string[] { "All Sales", "Service Sale", "Product Sale" });
@@ -490,31 +490,91 @@ namespace MeroDokan
             filterBar.Controls.Add(comboSalesTypeFilter);
 
             btnSalesSearch = new Button();
-            btnSalesSearch.Text = "🔍 Search";
-            btnSalesSearch.Size = new Size(80, 28);
+            btnSalesSearch.Text = "🔍";
+            btnSalesSearch.Size = new Size(34, 28);
             btnSalesSearch.Margin = new Padding(2, 2, 3, 2);
             Theme.StylePrimaryButton(btnSalesSearch);
             btnSalesSearch.Click += (s, e) => LoadDailySales();
             filterBar.Controls.Add(btnSalesSearch);
 
             btnReprintBill = new Button();
-            btnReprintBill.Text = "🖨️ Print Reprint";
-            btnReprintBill.Size = new Size(88, 28);
+            btnReprintBill.Text = "🖨️ Print";
+            btnReprintBill.Size = new Size(72, 28);
             btnReprintBill.Margin = new Padding(2, 2, 3, 2);
             Theme.StyleSecondaryButton(btnReprintBill);
             btnReprintBill.Click += BtnReprintBill_Click;
             filterBar.Controls.Add(btnReprintBill);
 
+            Button btnEditSale = new Button();
+            btnEditSale.Text = "✏️ Edit";
+            btnEditSale.Size = new Size(74, 28);
+            btnEditSale.Margin = new Padding(2, 2, 3, 2);
+            Theme.StyleWarningButton(btnEditSale);
+            btnEditSale.Click += (s, e) =>
+            {
+                if (gridSalesReport.SelectedRows.Count == 0)
+                {
+                    MessageBox.Show("Please select an invoice from the Daily Sales Register to edit.", "Selection Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                string invoiceNo = gridSalesReport.SelectedRows[0].Cells["Invoice No"].Value.ToString();
+                using (EditSalePaymentForm dlg = new EditSalePaymentForm(invoiceNo))
+                {
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        LoadDailySales();
+                    }
+                }
+            };
+            filterBar.Controls.Add(btnEditSale);
+
+            Button btnDeleteBill = new Button();
+            btnDeleteBill.Text = "🗑️ Delete";
+            btnDeleteBill.Size = new Size(74, 28);
+            btnDeleteBill.Margin = new Padding(2, 2, 3, 2);
+            Theme.StyleDangerButton(btnDeleteBill);
+            btnDeleteBill.Click += (s, e) =>
+            {
+                if (gridSalesReport.SelectedRows.Count == 0)
+                {
+                    MessageBox.Show("Please select an invoice from the Daily Sales Register to delete.", "Selection Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                string invoiceNo = gridSalesReport.SelectedRows[0].Cells["Invoice No"].Value.ToString();
+                using (DeleteBillDialog dlg = new DeleteBillDialog(invoiceNo))
+                {
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        LoadDailySales();
+                    }
+                }
+            };
+            filterBar.Controls.Add(btnDeleteBill);
+
             Button btnExportSales = new Button();
-            btnExportSales.Text = "📊 Export Excel";
-            btnExportSales.Size = new Size(118, 28);
+            btnExportSales.Text = "📊 Export";
+            btnExportSales.Size = new Size(74, 28);
             btnExportSales.Margin = new Padding(2, 2, 3, 2);
             Theme.StyleSuccessButton(btnExportSales);
             btnExportSales.Click += (s, e) => ExportGridToExcel(gridSalesReport, "Daily_Sales_Register", "Daily Sales Register Report");
             filterBar.Controls.Add(btnExportSales);
 
+            Button btnAuditLog = new Button();
+            btnAuditLog.Text = "🛡️ Audit";
+            btnAuditLog.Size = new Size(72, 28);
+            btnAuditLog.Margin = new Padding(2, 2, 3, 2);
+            Theme.StyleSecondaryButton(btnAuditLog);
+            btnAuditLog.Click += (s, e) =>
+            {
+                using (DeletedBillsAuditForm dlg = new DeletedBillsAuditForm())
+                {
+                    dlg.ShowDialog();
+                }
+            };
+            filterBar.Controls.Add(btnAuditLog);
+
             Panel pnlSearch = new Panel();
-            pnlSearch.Size = new Size(135, 28);
+            pnlSearch.Size = new Size(115, 28);
             pnlSearch.Margin = new Padding(2, 2, 2, 2);
             pnlSearch.BackColor = Theme.Primary;
             pnlSearch.BorderStyle = BorderStyle.FixedSingle;
@@ -538,7 +598,7 @@ namespace MeroDokan
 
             // 5 Top KPI Metric Cards for Sales Register
             TableLayoutPanel layoutCards = new TableLayoutPanel();
-            layoutCards.Location = new Point(20, 68);
+            layoutCards.Location = new Point(20, 60);
             layoutCards.Size = new Size(870, 75);
             layoutCards.ColumnCount = 5;
             layoutCards.RowCount = 1;
@@ -583,8 +643,8 @@ namespace MeroDokan
 
             // GridView
             gridSalesReport = new DataGridView();
-            gridSalesReport.Location = new Point(20, 150);
-            gridSalesReport.Size = new Size(870, 285);
+            gridSalesReport.Location = new Point(20, 142);
+            gridSalesReport.Size = new Size(870, 293);
             gridSalesReport.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Theme.StyleGrid(gridSalesReport);
             page.Controls.Add(gridSalesReport);
@@ -629,6 +689,48 @@ namespace MeroDokan
             };
             cmsSales.Items.Add(menuCopyInvoice);
 
+            ToolStripMenuItem menuEditPayMode = new ToolStripMenuItem("✏️ Edit Payment Mode (Cash / UPI / Card / Split)");
+            menuEditPayMode.Click += (s, e) =>
+            {
+                if (gridSalesReport.SelectedRows.Count > 0)
+                {
+                    DataGridViewRow row = gridSalesReport.SelectedRows[0];
+                    if (row.Cells["Invoice No"] != null && row.Cells["Invoice No"].Value != null)
+                    {
+                        string invoiceNo = row.Cells["Invoice No"].Value.ToString();
+                        using (EditSalePaymentForm dlg = new EditSalePaymentForm(invoiceNo))
+                        {
+                            if (dlg.ShowDialog() == DialogResult.OK)
+                            {
+                                LoadDailySales();
+                            }
+                        }
+                    }
+                }
+            };
+            cmsSales.Items.Add(menuEditPayMode);
+
+            ToolStripMenuItem menuEditFullInvoice = new ToolStripMenuItem("📝 Full Edit Invoice in Billing Terminal");
+            menuEditFullInvoice.Click += (s, e) =>
+            {
+                if (gridSalesReport.SelectedRows.Count > 0)
+                {
+                    DataGridViewRow row = gridSalesReport.SelectedRows[0];
+                    if (row.Cells["Invoice No"] != null && row.Cells["Invoice No"].Value != null)
+                    {
+                        string invoiceNo = row.Cells["Invoice No"].Value.ToString();
+                        if (MessageBox.Show($"Are you sure you want to load invoice '{invoiceNo}' into the Sale Terminal for full editing?", "Edit Invoice", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                        {
+                            if (MainForm.Instance != null)
+                            {
+                                MainForm.Instance.OpenInvoiceForAdjustment(invoiceNo);
+                            }
+                        }
+                    }
+                }
+            };
+            cmsSales.Items.Add(menuEditFullInvoice);
+
             ToolStripMenuItem menuViewDetails = new ToolStripMenuItem("🔍 View Invoice Items & Details");
             menuViewDetails.Click += (s, e) =>
             {
@@ -641,11 +743,47 @@ namespace MeroDokan
                         using (InvoiceDetailsForm dlg = new InvoiceDetailsForm(invoiceNo))
                         {
                             dlg.ShowDialog();
+                            LoadDailySales();
                         }
                     }
                 }
             };
             cmsSales.Items.Add(menuViewDetails);
+
+            ToolStripMenuItem menuReprint = new ToolStripMenuItem("🖨️ Reprint Bill Receipt");
+            menuReprint.Click += (s, e) => BtnReprintBill_Click(s, e);
+            cmsSales.Items.Add(menuReprint);
+
+            ToolStripMenuItem menuDeleteBill = new ToolStripMenuItem("🗑️ Delete Selected Bill (Admin Required)");
+            menuDeleteBill.Click += (s, e) =>
+            {
+                if (gridSalesReport.SelectedRows.Count > 0)
+                {
+                    DataGridViewRow row = gridSalesReport.SelectedRows[0];
+                    if (row.Cells["Invoice No"] != null && row.Cells["Invoice No"].Value != null)
+                    {
+                        string invoiceNo = row.Cells["Invoice No"].Value.ToString();
+                        using (DeleteBillDialog dlg = new DeleteBillDialog(invoiceNo))
+                        {
+                            if (dlg.ShowDialog() == DialogResult.OK)
+                            {
+                                LoadDailySales();
+                            }
+                        }
+                    }
+                }
+            };
+            cmsSales.Items.Add(menuDeleteBill);
+
+            ToolStripMenuItem menuViewAudit = new ToolStripMenuItem("🛡️ View Deleted Bills Audit Register");
+            menuViewAudit.Click += (s, e) =>
+            {
+                using (DeletedBillsAuditForm dlg = new DeletedBillsAuditForm())
+                {
+                    dlg.ShowDialog();
+                }
+            };
+            cmsSales.Items.Add(menuViewAudit);
 
             gridSalesReport.ContextMenuStrip = cmsSales;
 
@@ -674,6 +812,7 @@ namespace MeroDokan
                         using (InvoiceDetailsForm dlg = new InvoiceDetailsForm(invoiceNo))
                         {
                             dlg.ShowDialog();
+                            LoadDailySales();
                         }
                     }
                 }

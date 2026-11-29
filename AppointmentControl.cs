@@ -521,7 +521,7 @@ namespace MeroDokan
             dtpApptDate.Size = new Size(320, 26);
             dtpApptDate.Location = new Point(15, 298);
             dtpApptDate.Font = Theme.MainFont;
-            dtpApptDate.MinDate = DateTime.Today;
+            dtpApptDate.MinDate = new DateTime(2000, 1, 1);
             dtpApptDate.Value = DateTime.Today;
             dtpApptDate.ValueChanged += (s, e) => {
                 UpdateStatusOptionsForDate(dtpApptDate.Value);
@@ -2759,6 +2759,7 @@ namespace MeroDokan
             }
             if (dtpApptDate != null && dtpFilterDate != null)
             {
+                dtpApptDate.MinDate = new DateTime(2000, 1, 1);
                 dtpApptDate.Value = dtpFilterDate.Value.Date;
             }
 
@@ -2909,14 +2910,7 @@ namespace MeroDokan
                     // 1. Date
                     if (DateTime.TryParse(row.Cells["Date"].Value?.ToString(), out DateTime d))
                     {
-                        if (d.Date < DateTime.Today)
-                        {
-                            dtpApptDate.MinDate = d.Date;
-                        }
-                        else
-                        {
-                            dtpApptDate.MinDate = DateTime.Today;
-                        }
+                        dtpApptDate.MinDate = new DateTime(2000, 1, 1);
                         dtpApptDate.Value = d.Date;
                     }
 
@@ -4441,7 +4435,7 @@ namespace MeroDokan
             if (comboStaff != null && comboStaff.Items.Count > 0) comboStaff.SelectedIndex = 0;
             if (dtpApptDate != null)
             {
-                dtpApptDate.MinDate = DateTime.Today;
+                dtpApptDate.MinDate = new DateTime(2000, 1, 1);
                 dtpApptDate.Value = dtpFilterDate != null ? dtpFilterDate.Value.Date : DateTime.Today;
             }
             SetTimeSlot("10:00 AM", 30);

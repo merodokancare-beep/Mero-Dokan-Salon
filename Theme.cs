@@ -240,6 +240,11 @@ namespace MeroDokan
             StyleButton(btn, Success, TextWhite);
         }
 
+        public static void StyleWarningButton(Button btn)
+        {
+            StyleButton(btn, Warning, TextWhite);
+        }
+
         public static void StyleSecondaryButton(Button btn)
         {
             StyleButton(btn, CardBg, TextLight);

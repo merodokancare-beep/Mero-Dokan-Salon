@@ -72,8 +72,11 @@ namespace MeroDokan
         private const int SidebarCollapsedWidth = 62;
         private ToolTip sidebarToolTip = new ToolTip();
 
+        public static MainForm Instance { get; private set; }
+
         public MainForm()
         {
+            Instance = this;
             InitializeComponent();
             RefreshThemeColors();
             
@@ -899,6 +902,53 @@ namespace MeroDokan
                 }
             }
             catch { }
+        }
+
+        public void OpenInvoiceForAdjustment(int saleId)
+        {
+            try
+            {
+                var billingCtrl = new SalesBillingControl();
+                billingCtrl.OnOpenAppointmentsRequested += () => btnAppointments.PerformClick();
+                billingCtrl.OnSaleCompleted += () => UpdateInvoiceFooter();
+                ShowView(billingCtrl, btnPOS, "Sale / Billing Terminal");
+                billingCtrl.LoadInvoiceForAdjustment(saleId);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Unable to load invoice for editing: {ex.Message}", "Edit Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        public void OpenInvoiceForAdjustment(string invoiceNumber)
+        {
+            if (string.IsNullOrWhiteSpace(invoiceNumber)) return;
+            try
+            {
+                int saleId = 0;
+                using (SqlConnection conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                {
+                    conn.Open();
+                    using (SqlCommand cmd = new SqlCommand("SELECT Id FROM Sales WHERE InvoiceNumber = @inv", conn))
+                    {
+                        cmd.Parameters.AddWithValue("@inv", invoiceNumber.Trim());
+                        object obj = cmd.ExecuteScalar();
+                        if (obj != null && obj != DBNull.Value) saleId = Convert.ToInt32(obj);
+                    }
+                }
+                if (saleId > 0)
+                {
+                    OpenInvoiceForAdjustment(saleId);
+                }
+                else
+                {
+                    MessageBox.Show($"Invoice '{invoiceNumber}' not found in database.", "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error retrieving invoice details: {ex.Message}", "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }
